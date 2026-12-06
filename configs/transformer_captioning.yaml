@@ -1,0 +1,37 @@
+
+seed: 42
+
+encoder:
+  name: resnet50
+  checkpoint_path: "outputs/checkpoints/resnet50_finetune.pt"
+  feature_dim: 2048
+  freeze: true
+
+vocabulary:
+  min_freq: 2
+
+transformer:
+  d_model: 512
+  nhead: 8
+  num_layers: 3
+  dim_feedforward: 2048
+  dropout: 0.1
+  max_length: 60
+  pad_idx: 0
+
+data:
+  image_size: 224
+  batch_size: 32
+  num_workers: 0
+  val_fraction: 0.2
+  subset: null
+
+training:
+  epochs: 20
+  learning_rate: 0.0001
+  weight_decay: 0.0001
+  patience: 20
+  max_grad_norm: 5.0
+
+evaluation:
+  max_length: 60
