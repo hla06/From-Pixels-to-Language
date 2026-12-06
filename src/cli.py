@@ -97,9 +97,11 @@ def apply_smoke(cfg: dict) -> dict:
 
 
 def _milestone2_guard(args) -> bool:
-    if args.task in ("colorization", "caption"):
-        print(f"Task '{args.task}' belongs to Milestone 2 and is not implemented yet.",
-              file=sys.stderr)
+    if args.task == "colorization":
+        print(
+            f"Task '{args.task}' belongs to Milestone 2 and is not implemented yet.",
+            file=sys.stderr,
+        )
         return True
     return False
 
@@ -113,12 +115,25 @@ def cmd_eda(args) -> int:
 def cmd_train(args) -> int:
     if _milestone2_guard(args):
         return 2
+
+    if args.task == "caption":
+        from src.train_transformer import main as train_caption_main
+
+        config_path = args.config or "configs/transformer_captioning.yaml"
+        train_caption_main(["--config", config_path])
+        return 0
+
     cfg = load_config(args.config)
     cfg["resume"] = args.resume
+
     if args.smoke:
         apply_smoke(cfg)
+
     result = run_train(cfg)
-    print(f"best_val_acc={result['best_val_acc']:.4f} checkpoint={result['checkpoint']}")
+    print(
+        f"best_val_acc={result['best_val_acc']:.4f} "
+        f"checkpoint={result['checkpoint']}"
+    )
     return 0
 
 
@@ -157,16 +172,134 @@ def cmd_tune(args) -> int:
           f"trials={result.n_trials} seconds={result.seconds:.0f} -> {path}")
     return 0
 
+def _predict_caption(args) -> int:
+    import yaml
+    from PIL import Image
+
+    from src.data.transforms import build_transforms
+    from src.data.vocabulary import Vocabulary
+    from src.models.spatial_caption_encoder import load_spatial_caption_encoder
+    from src.models.transformer_captioner import TransformerCaptioner
+
+    # Load Transformer configuration.
+    config_path = args.config or "configs/transformer_captioning.yaml"
+
+    with open(config_path, "r", encoding="utf-8") as file:
+        cfg = yaml.safe_load(file)
+
+    # Select device.
+    device = torch.device(
+        "cuda" if torch.cuda.is_available() else "cpu"
+    )
+
+    # Resolve checkpoint paths.
+    checkpoint_path = args.checkpoint
+
+    if checkpoint_path is None or checkpoint_path == DEFAULT_CHECKPOINT:
+        checkpoint_path = "outputs/checkpoints/best_transformer_captioner.pt"
+
+    checkpoint_path = Path(checkpoint_path)
+
+    if not checkpoint_path.exists():
+        raise FileNotFoundError(checkpoint_path)
+
+    encoder_path = Path(cfg["encoder"]["checkpoint_path"])
+
+    if not encoder_path.exists():
+        raise FileNotFoundError(encoder_path)
+
+    # Load trained Transformer checkpoint.
+    checkpoint = torch.load(
+        checkpoint_path,
+        map_location=device,
+        weights_only=False,
+    )
+    # Use the positional embedding length stored in the checkpoint.
+    checkpoint_max_length = checkpoint["model_state"][
+          "position_embedding.weight"
+    ].shape[0]
+
+    print(f"Checkpoint max length: {checkpoint_max_length}")
+    
+
+    # Restore vocabulary from the checkpoint.
+    vocabulary = Vocabulary(
+        min_freq=cfg["vocabulary"]["min_freq"]
+    )
+
+    vocabulary.word_to_idx = checkpoint["vocabulary"]
+    vocabulary.idx_to_word = {
+        int(idx): word
+        for word, idx in vocabulary.word_to_idx.items()
+    }
+
+    # Load frozen spatial encoder.
+    spatial_encoder = load_spatial_caption_encoder(
+        checkpoint_path=str(encoder_path),
+        device=device,
+    )
+
+    # Recreate the Transformer architecture.
+    model_cfg = cfg["transformer"]
+
+    model = TransformerCaptioner(
+        spatial_encoder=spatial_encoder,
+        vocab_size=len(vocabulary),
+        feature_dim=cfg["encoder"]["feature_dim"],
+        d_model=model_cfg["d_model"],
+        nhead=model_cfg["nhead"],
+        num_layers=model_cfg["num_layers"],
+        dim_feedforward=model_cfg["dim_feedforward"],
+        dropout=model_cfg["dropout"],
+        max_length=checkpoint_max_length,
+        pad_idx=model_cfg["pad_idx"],
+    )
+
+    model.load_state_dict(checkpoint["model_state"])
+    model = model.to(device)
+    model.eval()
+
+    # Preprocess the input image.
+    transform = build_transforms(
+        train=False,
+        image_size=cfg["data"]["image_size"],
+    )
+
+    with Image.open(args.image) as image:
+        image_tensor = transform(image).unsqueeze(0).to(device)
+
+    # Generate caption.
+    generated_tokens = model.generate(
+        image_tensor,
+        start_token_id=vocabulary.word_to_idx[Vocabulary.START_TOKEN],
+        end_token_id=vocabulary.word_to_idx[Vocabulary.END_TOKEN],
+        max_length=checkpoint_max_length,
+    )
+
+    caption = vocabulary.decode(
+        generated_tokens[0].cpu().tolist()
+    )
+
+    print(f"Generated caption: {caption}")
+
+    return 0
+
 
 def cmd_predict(args) -> int:
     if _milestone2_guard(args):
         return 2
+
     try:
+        if args.task == "caption":
+            return _predict_caption(args)
+
         return _predict(args)
-    except FileNotFoundError as e:  # missing image or checkpoint: a message, not a traceback
-        print(f"error: {e.filename or e}. Check --image / --checkpoint "
-              f"(default checkpoint: {DEFAULT_CHECKPOINT}, the final model; train it first "
-              f"or pass --checkpoint).", file=sys.stderr)
+
+    except FileNotFoundError as e:
+        print(
+            f"error: {e.filename or e}. Check --image / --checkpoint.",
+            file=sys.stderr,
+        )
         return 2
 
 
