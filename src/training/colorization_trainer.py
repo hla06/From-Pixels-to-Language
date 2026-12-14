@@ -69,6 +69,8 @@ class ColorizationTrainer:
                        "val_psnr": val["psnr"], "val_mae": val["mae"], "val_ssim": val["ssim"],
                        "lr": self.optimizer.param_groups[-1]["lr"]}
             self.tracker.log_metrics(metrics, step=epoch)
+            print(f"epoch {epoch}/{t['epochs']}: train_loss {train_loss:.4f}  val_loss {val['loss']:.4f}  "
+                  f"val_psnr {val['psnr']:.2f} dB  val_ssim {val['ssim']:.4f}", flush=True)
             history.append({"epoch": epoch, **metrics})
             if val["psnr"] > self.best_psnr:
                 self.best_psnr, bad_epochs = val["psnr"], 0
