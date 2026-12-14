@@ -71,3 +71,27 @@ def plot_color_comparison(results: dict, path) -> None:
         axes[-1].axhline(target_cf, color="red", linestyle="--", label="ground truth")
         axes[-1].legend(fontsize=7)
     _save(fig, path)
+
+
+def save_method_comparison_grid(rows: dict, path: str, title: str = "") -> None:
+    """Same test images under several methods. rows: {label: list of [H,W] or [H,W,3] arrays}.
+
+    One row per method (e.g. grayscale input, ours, ECCV16, SIGGRAPH17, ground truth), one column
+    per image, so differences between methods are read down a column.
+    """
+    labels = list(rows)
+    n = max(len(v) for v in rows.values())
+    fig, axes = plt.subplots(len(labels), n, figsize=(2.4 * n, 2.5 * len(labels)), squeeze=False)
+    for ax in axes.ravel():
+        ax.axis("off")
+    for r, label in enumerate(labels):
+        for c, img in enumerate(rows[label]):
+            if img.ndim == 2:
+                axes[r, c].imshow(img, cmap="gray", vmin=0, vmax=1)
+            else:
+                axes[r, c].imshow(img.clip(0, 1))
+        axes[r, 0].text(-0.08, 0.5, label, transform=axes[r, 0].transAxes, rotation=90,
+                        va="center", ha="right", fontsize=9)
+    if title:
+        fig.suptitle(title)
+    _save(fig, path)

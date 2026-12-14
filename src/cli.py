@@ -119,7 +119,11 @@ def cmd_train(args) -> int:
         apply_smoke(cfg)
     if args.task == "colorization":
         from src.colorization_cli import run_train_colorization
-        result = run_train_colorization(cfg)
+        try:
+            result = run_train_colorization(cfg)
+        except FileExistsError as e:  # --resume found results it must not delete
+            print(f"error: {e}", file=sys.stderr)
+            return 2
         print(f"best_val_psnr={result['best_val_psnr']:.2f} checkpoint={result['checkpoint']}")
         return 0
     result = run_train(cfg)
@@ -348,6 +352,11 @@ def cmd_figures(args) -> int:
     return 0
 
 
+def cmd_color_benchmark(args) -> int:
+    from src.colorization_cli import benchmark
+    return benchmark(args)
+
+
 def cmd_color_figures(args) -> int:
     from src.colorization_cli import make_figures
     return make_figures(args)
@@ -364,6 +373,7 @@ HANDLERS = {
     "fetch-checkpoints": cmd_fetch_checkpoints,
     "fetch-history": cmd_fetch_history,
     "color-figures": cmd_color_figures,
+    "color-benchmark": cmd_color_benchmark,
 }
 
 
@@ -375,6 +385,11 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--config", default=DEFAULT_EDA_CONFIG if name == "eda" else None)
         if name in ("train", "predict", "evaluate"):
             p.add_argument("--task", choices=TASKS, default="classification")
+        if name == "color-benchmark":
+            from src.colorization_cli import BENCHMARK_MODELS
+            p.add_argument("--checkpoint", help="our colorizer, for the side-by-side grid")
+            p.add_argument("--models", nargs="+", choices=BENCHMARK_MODELS,
+                           default=list(BENCHMARK_MODELS))
         if name in ("predict", "evaluate", "gradcam"):
             p.add_argument("--checkpoint", required=name != "predict",
                            default=DEFAULT_CHECKPOINT if name == "predict" else None)
