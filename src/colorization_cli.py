@@ -20,6 +20,11 @@ FIGURES_DIR = Path("outputs/figures")
 N_EXAMPLES = 6
 
 
+def _figure_stem(name: str) -> str:
+    """'color_<run>' without doubling the prefix when the run name already starts with it."""
+    return name if name.startswith("color_") else f"color_{name}"
+
+
 def _device() -> str:
     return "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -47,56 +52,41 @@ def run_train_colorization(cfg: dict, loaders: dict | None = None) -> dict:
     last_ckpt = ckpt.with_name(f"{run}.last.pt")
     completion_path = ckpt.with_name(f"{run}.completed.json")
 
-    # Identify the exact configuration used for this run.
-    signature_cfg = {k: v for k, v in cfg.items() if k != "resume"}
+    # Identify the configuration of this run. Output folders are left out on purpose: moving the
+    # results (e.g. to a Drive folder) must not make a finished run look like a different one.
+    signature_cfg = {k: v for k, v in cfg.items()
+                     if k not in ("resume", "checkpoint_dir", "history_dir")}
     signature = hashlib.sha256(
         json.dumps(signature_cfg, sort_keys=True, default=str).encode("utf-8")
     ).hexdigest()
 
     if cfg.get("resume"):
+        # --resume never deletes results: a mismatch is reported and the user decides.
         if completion_path.exists():
             try:
                 completed = json.loads(completion_path.read_text(encoding="utf-8"))
                 history = json.loads(hist_path.read_text(encoding="utf-8"))
-
-                if (
-                    completed.get("signature") == signature
-                    and ckpt.is_file()
-                    and hist_path.is_file()
-                    and isinstance(history, list)
-                    and history
-                    and all(
-                        isinstance(item, dict) and "val_psnr" in item
-                        for item in history
-                    )
-                ):
-                    print(f"resume: {ckpt} already completed, skipping")
-                    return {
-                        "best_val_psnr": max(h["val_psnr"] for h in history),
-                        "history": history,
-                        "checkpoint": str(ckpt),
-                    }
-
-            except (OSError, ValueError, TypeError, KeyError):
-                pass
-
-            # Invalid or outdated completion: discard stale results.
-            completion_path.unlink(missing_ok=True)
-            last_ckpt.unlink(missing_ok=True)
-            ckpt.unlink(missing_ok=True)
-            hist_path.unlink(missing_ok=True)
-
-        elif not last_ckpt.is_file():
-            # No completion marker and no recovery checkpoint: start fresh.
-            ckpt.unlink(missing_ok=True)
-            hist_path.unlink(missing_ok=True)
-
+                valid = (ckpt.is_file() and isinstance(history, list) and history
+                         and all(isinstance(h, dict) and "val_psnr" in h for h in history))
+            except (OSError, ValueError, TypeError):
+                completed, history, valid = {}, [], False
+            if valid and completed.get("signature") == signature:
+                print(f"resume: {ckpt} already completed, skipping")
+                return {"best_val_psnr": max(h["val_psnr"] for h in history),
+                        "history": history, "checkpoint": str(ckpt)}
+            raise FileExistsError(
+                f"{ckpt} was finished with a different config (or its history is missing). "
+                "Nothing was deleted. Run without --resume to retrain and overwrite it, or "
+                "change tracker.run_name to keep both.")
+        if ckpt.is_file() and not last_ckpt.is_file():
+            raise FileExistsError(
+                f"{ckpt} exists but has no completion marker. Nothing was deleted. Run without "
+                "--resume to retrain and overwrite it, or change tracker.run_name.")
+        # otherwise: continue from <run>.last.pt if it exists, else start fresh
     else:
         # A deliberate fresh run must not reuse old results.
-        completion_path.unlink(missing_ok=True)
-        last_ckpt.unlink(missing_ok=True)
-        ckpt.unlink(missing_ok=True)
-        hist_path.unlink(missing_ok=True)
+        for path in (completion_path, last_ckpt, ckpt, hist_path):
+            path.unlink(missing_ok=True)
 
     set_seed(cfg["seed"])
     tracker = build_tracker(cfg)
@@ -240,7 +230,7 @@ def evaluate(args) -> int:
     }
 
     for tag, idxs in picks.items():
-        path = FIGURES_DIR / f"color_{name}_{tag}.png"
+        path = FIGURES_DIR / f"{_figure_stem(name)}_{tag}.png"
 
         save_colorization_grid(
             _example_items(model, test_ds, idxs, device),
@@ -250,6 +240,76 @@ def evaluate(args) -> int:
 
         print(f"{tag}: {len(idxs)} examples -> {path}")
 
+    return 0
+
+
+BENCHMARK_MODELS = ("eccv16", "siggraph17")
+
+
+def benchmark(args) -> int:
+    """Run Zhang et al.'s pretrained colorizers on our test split with our metrics.
+
+    Each model gets outputs/eval_color/zhang_<model>.json in the same format as `evaluate`, so
+    `color-figures` puts them in the comparison table and bar chart next to our runs. With
+    --checkpoint, a side-by-side grid (gray | ours | each benchmark | ground truth) on the same
+    evenly spread test images is saved too.
+    """
+    from src.config import load_config
+    from src.data.colorization_dataset import input_to_gray, load_colorization_data
+    from src.evaluation.colorization_benchmark import build_benchmark_model
+    from src.evaluation.colorization_metrics import evaluate_predictors, gray_baseline
+    from src.visualization.colorization_plots import (
+        save_colorization_grid,
+        save_method_comparison_grid,
+    )
+
+    device = _device()
+    ours, cfg = None, None
+    if args.checkpoint:
+        from src.models.colorizer import load_colorizer
+        ours, cfg = load_colorizer(args.checkpoint, device)
+    if args.config:
+        cfg = load_config(args.config)  # data settings only
+    if cfg is None:
+        print("error: color-benchmark needs --config or --checkpoint (for the data settings)",
+              file=sys.stderr)
+        return 2
+
+    _, _, test_ds = load_colorization_data(cfg)
+    loader = torch.utils.data.DataLoader(test_ds, batch_size=cfg["train"]["batch_size"],
+                                         num_workers=cfg["data"].get("num_workers", 0))
+    predictors = {f"zhang_{m}": build_benchmark_model(m).to(device) for m in args.models}
+    res = evaluate_predictors({**predictors, "gray_baseline": gray_baseline}, loader, device)
+
+    EVAL_DIR_COLOR.mkdir(parents=True, exist_ok=True)
+    idxs = np.linspace(0, len(test_ds) - 1, N_EXAMPLES).astype(int)
+    for name, model in predictors.items():
+        metrics = res[name]["metrics"]
+        print(f"{name}: " + ", ".join(f"{k}={v:.4f}" for k, v in metrics.items()))
+        out = EVAL_DIR_COLOR / f"{name}.json"
+        out.write_text(json.dumps({"name": name, "metrics": metrics,
+                                   "gray_baseline": res["gray_baseline"]["metrics"]}, indent=2),
+                       encoding="utf-8")
+        print(f"-> {out}")
+        save_colorization_grid(_example_items(model, test_ds, idxs, device), f"{name}: samples",
+                               str(FIGURES_DIR / f"color_{name}_samples.png"))
+
+    xs, ys = zip(*[test_ds[int(i)] for i in idxs])
+    x, y = torch.stack(xs), torch.stack(ys)
+
+    def run(model):
+        with torch.no_grad():
+            return model(x.to(device)).float().clamp(0, 1).cpu().permute(0, 2, 3, 1).numpy()
+
+    rows = {"grayscale input": list(input_to_gray(x)[:, 0].numpy())}
+    if ours is not None:
+        rows["ours (" + Path(args.checkpoint).stem + ")"] = list(run(ours))
+    for name, model in predictors.items():
+        rows[name] = list(run(model))
+    rows["ground truth"] = list(y.permute(0, 2, 3, 1).numpy())
+    path = FIGURES_DIR / "color_benchmark_comparison.png"
+    save_method_comparison_grid(rows, str(path), "same test images, every method")
+    print(f"comparison grid -> {path}")
     return 0
 
 

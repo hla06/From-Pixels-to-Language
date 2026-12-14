@@ -18,8 +18,8 @@ def test_all_configs_resolve_encoder():
         build_encoder(cfg["encoder"]["name"], pretrained=False)
 
 
-@pytest.mark.parametrize("task", ["colorization", "caption"])
-def test_milestone2_tasks_exit_nonzero_with_message(task, capsys):
+def test_caption_task_exits_nonzero_with_message(capsys):
+    task = "caption"  # colorization is implemented (tests/test_colorization.py)
     assert main(["train", "--task", task, "--config", "x"]) == 2
     out = capsys.readouterr()
     assert "Milestone 2" in out.out + out.err
