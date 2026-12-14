@@ -21,10 +21,19 @@ class ScratchCNN(Encoder):
         self.features = nn.Sequential(*layers)
         self.pool = nn.Sequential(nn.AdaptiveAvgPool2d(1), nn.Flatten())
         self.feature_dim = widths[-1]
+        self.feature_channels = tuple(widths)
         self._last_conv = self.features[-4]
 
     def forward(self, x):
         return self.pool(self.features(x))
+
+    def forward_features(self, x):
+        """One map per Conv-BN-ReLU-MaxPool block: strides 2, 4, 8, 16, 32."""
+        maps = []
+        for i in range(len(self.features) // 4):
+            x = self.features[4 * i: 4 * i + 4](x)
+            maps.append(x)
+        return maps
 
     def gradcam_layer(self):
         return self._last_conv
