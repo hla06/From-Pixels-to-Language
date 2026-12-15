@@ -3,9 +3,12 @@
 One CNN encoder backs three tasks: image classification, colorization and image captioning, all on
 CUB-200-2011 with captions (`Multimodal-Fatima/CUB_train`, `Multimodal-Fatima/CUB_test`).
 
-**Status:** Milestone 1 (EDA, classification, encoder) is complete. Milestone 2: **colorization (Task 2.1)
-is implemented** (see [Task 2.1: Colorization](#task-21-colorization)); captioning (Task 2.2) is not yet, and
-`--task caption` exits with a "Milestone 2" message.
+**Status:**
+- Milestone 1 (EDA, classification, encoder): Complete.
+- Milestone 2 – Image Colorization (Task 2.1): Implemented (see [Task 2.1: Colorization](#task-21-colorization)).
+- Milestone 2 – Image Captioning: Implemented and tested using a ResNet-50 encoder and Transformer decoder.
+
+The image captioning task initially used an LSTM decoder. Due to unsatisfactory results, we transitioned to a Transformer-based decoder.
 
 ### Milestone 1 results (CUB test split, 5,794 images)
 
@@ -121,6 +124,7 @@ src/
   training/         Trainer, tuner, samplers, experiment tracker (W&B), seeding
   evaluation/       metrics, evaluate/predict helpers, benchmark table
   visualization/    EDA plots, Grad-CAM, comparison figures
+  train_transformer.py
 configs/            one YAML per training run (8 + resnet18_tuned), tune_resnet18.yaml, benchmark.yaml
 configs/colorization/  one YAML per Task 2.1 run
 notebooks/          colab_runner.ipynb (Milestone 1) and task2_colorization_runner.ipynb (Task 2.1);
@@ -128,6 +132,7 @@ notebooks/          colab_runner.ipynb (Milestone 1) and task2_colorization_runn
 outputs/NOTES.md    cleaning steps, findings, failed experiments, M1 coverage and gaps
 tests/              pytest suite
 ```
+  
 
 ## Setup
 
@@ -275,3 +280,67 @@ W&B holds hyperparameters, metrics, curves and checkpoint references for every r
   `trials()` (Grid or Random), and training depends only on the tracker interface (W&B or null).
 - **Template Method** (`src/training/trainer.py`): `Trainer.fit()` fixes the epoch loop, early stopping and
   checkpointing; the model, optimizer, scheduler and tracker are plugged in.
+
+
+## Image Captioning (Milestone 2)
+
+### Architecture
+
+The final image captioning model combines:
+
+- **Encoder:** Frozen pretrained ResNet-50.
+- **Feature Dimension:** 2048.
+- **Decoder:** Transformer decoder.
+- **Transformer Dimension:** 512.
+- **Attention Heads:** 8.
+- **Transformer Layers:** 3.
+- **Generation:** Autoregressive token-by-token generation.
+
+We initially experimented with an LSTM decoder, but its generated captions were unsatisfactory. We therefore moved to a Transformer decoder to improve caption generation.
+
+### Training
+
+Configuration:
+
+`configs/transformer_captioning.yaml`
+
+Run:
+
+```bash
+python -m src.cli train --task caption --config configs/transformer_captioning.yaml
+```
+
+Training was configured for 20 epochs but manually stopped after 9 epochs.
+
+The best checkpoint was obtained at epoch 5, with a validation loss of 2.3274.
+
+### Evaluation Results
+
+| Metric | Score |
+|---|---:|
+| BLEU | 0.4894 |
+| ROUGE-L | 0.5757 |
+| Generated Captions | 5,794 |
+
+### Inference
+
+Generate a caption for an image:
+
+```bash
+python -m src.cli predict --task caption --image path/to/bird.jpg
+```
+
+Example output:
+
+```text
+Generated caption: this bird has a long black bill with a brown crown
+```
+
+The inference command loads the Transformer checkpoint and the ResNet-50 encoder checkpoint.
+
+Required checkpoints:
+
+- `outputs/checkpoints/resnet50_finetune.pt`
+- `outputs/checkpoints/best_transformer_captioner.pt`
+
+Both checkpoint files are excluded from Git and must be available locally before running inference.
