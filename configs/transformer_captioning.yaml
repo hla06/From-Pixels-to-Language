@@ -30,8 +30,15 @@ training:
   epochs: 20
   learning_rate: 0.0001
   weight_decay: 0.0001
-  patience: 20
+  patience: 5
   max_grad_norm: 5.0
 
 evaluation:
   max_length: 60
+
+
+tracker:
+  name: wandb
+  project: pixels-to-language
+  group: m2-captioning
+  run_name: transformer_captioner
