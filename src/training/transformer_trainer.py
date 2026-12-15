@@ -6,6 +6,7 @@ from pathlib import Path
 import torch
 from torch import nn
 from torch.nn.utils.rnn import pad_sequence
+from src.training.tracker import NullTracker
 
 
 def build_transformer_optimizer(
@@ -133,8 +134,11 @@ def train_transformer_captioner(
     patience=5,
     checkpoint_path="outputs/checkpoints/best_transformer_captioner.pt",
     device=None,
+    tracker=None,
 ):
     """Train the Transformer with validation and early stopping."""
+    if tracker is None:
+        tracker = NullTracker()
 
     if device is None:
         device = torch.device(
@@ -187,6 +191,13 @@ def train_transformer_captioner(
 
         history["train_loss"].append(train_loss)
         history["val_loss"].append(val_loss)
+        tracker.log_metrics(
+            {
+                "train_loss": train_loss,
+                "val_loss": val_loss,
+            },
+            step=epoch + 1,
+        )
 
         print(
             f"Epoch [{epoch + 1}/{epochs}] "
@@ -212,6 +223,10 @@ def train_transformer_captioner(
             )
 
             print("Best Transformer checkpoint saved.")
+            tracker.log_artifact(
+                str(checkpoint_path),
+                "best_transformer_captioner",
+            )
 
         else:
             epochs_without_improvement += 1

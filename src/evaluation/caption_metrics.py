@@ -4,6 +4,9 @@
 import math
 from collections import Counter
 
+from nltk.translate.bleu_score import corpus_bleu, SmoothingFunction
+from rouge_score import rouge_scorer
+
 
 def _get_ngrams(tokens, n):
     """Return counts of all n-grams in a token sequence."""
@@ -167,10 +170,8 @@ def calculate_rouge_l(candidate, references):
 
 def evaluate_captions(candidates, references):
     """
-    Calculate average BLEU and ROUGE-L across a dataset.
-
-    candidates: list of generated captions, one per image.
-    references: list of reference-caption lists, one per image.
+    Calculate sentence-level BLEU, corpus-level BLEU-1 to BLEU-4,
+    and ROUGE-L using both the custom and rouge-score implementations.
     """
 
     if len(candidates) != len(references):
@@ -181,25 +182,97 @@ def evaluate_captions(candidates, references):
     if not candidates:
         return {
             "BLEU": 0.0,
+            "BLEU-1": 0.0,
+            "BLEU-2": 0.0,
+            "BLEU-3": 0.0,
+            "BLEU-4": 0.0,
             "ROUGE-L": 0.0,
+            "ROUGE-L (rouge-score)": 0.0,
         }
 
     bleu_scores = []
     rouge_scores = []
 
+    tokenized_candidates = []
+    tokenized_references = []
+
+    rouge_evaluator = rouge_scorer.RougeScorer(
+        ["rougeL"],
+        use_stemmer=False,
+    )
+
+    independent_rouge_scores = []
+
     for candidate, image_references in zip(
         candidates,
         references,
     ):
+        candidate_tokens = (
+            candidate.split()
+            if isinstance(candidate, str)
+            else list(candidate)
+        )
+
+        reference_tokens = [
+            ref.split() if isinstance(ref, str) else list(ref)
+            for ref in image_references
+        ]
+
         bleu_scores.append(
-            calculate_bleu(candidate, image_references)
+            calculate_bleu(candidate_tokens, reference_tokens)
         )
 
         rouge_scores.append(
-            calculate_rouge_l(candidate, image_references)
+            calculate_rouge_l(candidate_tokens, reference_tokens)
         )
 
-    return {
+        tokenized_candidates.append(candidate_tokens)
+
+        # NLTK expects at least one reference per candidate.
+        tokenized_references.append(
+            reference_tokens if reference_tokens else [[]]
+        )
+
+        if reference_tokens and candidate_tokens:
+            scores = [
+                rouge_evaluator.score(
+                    " ".join(ref),
+                    " ".join(candidate_tokens),
+                )["rougeL"].fmeasure
+                for ref in reference_tokens
+                if ref
+            ]
+
+            independent_rouge_scores.append(
+                max(scores) if scores else 0.0
+            )
+        else:
+            independent_rouge_scores.append(0.0)
+
+    smoothing = SmoothingFunction().method1
+
+    bleu_weights = {
+        "BLEU-1": (1.0, 0.0, 0.0, 0.0),
+        "BLEU-2": (0.5, 0.5, 0.0, 0.0),
+        "BLEU-3": (1 / 3, 1 / 3, 1 / 3, 0.0),
+        "BLEU-4": (0.25, 0.25, 0.25, 0.25),
+    }
+
+    metrics = {
         "BLEU": sum(bleu_scores) / len(bleu_scores),
         "ROUGE-L": sum(rouge_scores) / len(rouge_scores),
+        "ROUGE-L (rouge-score)": (
+            sum(independent_rouge_scores)
+            / len(independent_rouge_scores)
+        ),
     }
+
+    for metric_name, weights in bleu_weights.items():
+        metrics[metric_name] = corpus_bleu(
+            tokenized_references,
+            tokenized_candidates,
+            weights=weights,
+            smoothing_function=smoothing,
+        )
+
+    return metrics
