@@ -468,6 +468,41 @@ def cmd_figures(args) -> int:
     return 0
 
 
+def cmd_caption_figures(args) -> int:
+    """Recompute caption metrics from the saved predictions and draw the captioning figures."""
+    from src.evaluation.caption_metrics import evaluate_captions
+    from src.visualization import caption_plots as cp
+    out = Path(args.out)
+    eval_path, history_path = Path(args.eval), Path(args.history)
+    if not eval_path.exists():
+        print(f"missing: {eval_path}", file=sys.stderr)
+        return 2
+    data = json.loads(eval_path.read_text(encoding="utf-8"))
+    preds, refs = data["predictions"], data["references"]
+    fresh = evaluate_captions(preds, refs)
+    print(f"{'metric':<24}{'stored':>10}{'recomputed':>12}")
+    for name, value in fresh.items():
+        stored = data.get("metrics", {}).get(name)
+        print(f"{name:<24}{'-' if stored is None else format(stored, '.4f'):>10}{value:>12.4f}")
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "caption_metrics_recomputed.json").write_text(json.dumps(fresh, indent=2), encoding="utf-8")
+    if history_path.exists():
+        cp.plot_caption_loss_curves(json.loads(history_path.read_text(encoding="utf-8")),
+                                    out / "caption_loss_curves.png")
+    else:
+        print(f"skip loss curves: {history_path} not found")
+    from src.data.cub_dataset import _load_hf
+    _, test_hf, _ = _load_hf()
+    if len(test_hf) != len(preds):
+        print(f"test split has {len(test_hf)} images but {len(preds)} predictions", file=sys.stderr)
+        return 2
+    idx = cp.pick_example_indices(len(preds), args.n, args.seed)
+    cp.plot_caption_examples([test_hf[i]["image"] for i in idx], [preds[i] for i in idx],
+                             [refs[i] for i in idx], out / "caption_examples.png")
+    print(f"caption figures -> {out}")
+    return 0
+
+
 HANDLERS = {
     "eda": cmd_eda,
     "train": cmd_train,
@@ -476,6 +511,7 @@ HANDLERS = {
     "evaluate": cmd_evaluate,
     "gradcam": cmd_gradcam,
     "figures": cmd_figures,
+    "caption-figures": cmd_caption_figures,
     "fetch-checkpoints": cmd_fetch_checkpoints,
     "fetch-history": cmd_fetch_history,
 }
@@ -513,6 +549,12 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument("--project", default="pixels-to-language")
         if name == "gradcam":
             p.add_argument("--out", default=str(FIGURES_DIR))
+        if name == "caption-figures":
+            p.add_argument("--out", default=str(FIGURES_DIR))
+            p.add_argument("--eval", default=str(EVAL_DIR / "transformer_captioning.json"))
+            p.add_argument("--history", default=str(HISTORY_DIR / "transformer_captioning.json"))
+            p.add_argument("--n", type=int, default=8)
+            p.add_argument("--seed", type=int, default=42)
     return parser
 
 
