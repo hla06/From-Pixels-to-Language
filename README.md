@@ -66,9 +66,17 @@ leaves **4,792 train / 1,198 validation / 5,790 test** pairs.
 |---|---|---|---|---|
 | Gray image returned unchanged (baseline) | 22.90 | 14.76 | 0.9326 | 0.0 |
 | **color_resnet50_finetune (final model)** | **24.65** | **11.46** | **0.9360** | 24.4 |
+| color_resnet50_frozen | 24.51 | 11.55 | 0.9347 | 25.9 |
+| color_resnet50_random | 24.00 | 12.50 | 0.9325 | 16.1 |
+| color_scratch_cnn | 24.19 | 12.17 | 0.9338 | 17.6 |
+| color_resnet50_ssim (best variant) | 24.86 | 11.27 | 0.9410 | 24.2 |
+| Zhang et al. ECCV16 (benchmark) | 21.96 | 15.15 | 0.9249 | 39.3 |
+| Zhang et al. SIGGRAPH17, no hints (benchmark) | 23.84 | 12.36 | 0.9360 | 29.1 |
 
-The other runs and the benchmark rows are added by `color-figures` to `outputs/figures/color_results.md`
-once they have been trained and evaluated (see `notebooks/task2_colorization_runner.ipynb`).
+The table is produced by `color-figures` (`outputs/figures/color_results.md`) from the runs in
+`notebooks/task2_colorization_runner.ipynb`. The L1 + SSIM ablation scored best on validation and test;
+the report keeps `color_resnet50_finetune` as the final model because all qualitative results use it, and
+recommends the SSIM variant for future use.
 Trained colorization checkpoint: Drive folder `Team07_Task2_Submission/Model/color_resnet50_finetune.pt`.
 
 ### Commands
