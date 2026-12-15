@@ -479,11 +479,14 @@ def cmd_caption_figures(args) -> int:
         return 2
     data = json.loads(eval_path.read_text(encoding="utf-8"))
     preds, refs = data["predictions"], data["references"]
+    # Older eval files hold raw references (punctuation, capitals); clean them like the training captions.
+    from src.data.captions import clean_caption
+    refs = [[clean_caption(r) for r in image_refs] for image_refs in refs]
     fresh = evaluate_captions(preds, refs)
-    print(f"{'metric':<24}{'stored':>10}{'recomputed':>12}")
+    print(f"{'metric':<24}{'stored':>10}{'cleaned refs':>14}")
     for name, value in fresh.items():
         stored = data.get("metrics", {}).get(name)
-        print(f"{name:<24}{'-' if stored is None else format(stored, '.4f'):>10}{value:>12.4f}")
+        print(f"{name:<24}{'-' if stored is None else format(stored, '.4f'):>10}{value:>14.4f}")
     out.mkdir(parents=True, exist_ok=True)
     (out / "caption_metrics_recomputed.json").write_text(json.dumps(fresh, indent=2), encoding="utf-8")
     if history_path.exists():

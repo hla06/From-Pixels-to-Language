@@ -7,7 +7,7 @@ import torch
 from torch.nn.utils.rnn import pad_sequence
 from torch.utils.data import Dataset, DataLoader
 
-from src.data.captions import split_captions
+from src.data.captions import clean_caption, split_captions
 from src.data.cub_dataset import _load_hf, _labels
 from src.data.splits import random_split, stratified_split
 from src.data.transforms import build_transforms
@@ -80,7 +80,10 @@ class CaptionEvalDataset(Dataset):
         row = self.split[image_idx]
 
         image = self.transform(row["image"])
-        references = split_captions(row["description"] or "")
+        # Clean references like the training captions, so metrics compare words, not punctuation.
+        references = [
+            clean_caption(c) for c in split_captions(row["description"] or "")
+        ]
 
         return image, references, image_idx
 
