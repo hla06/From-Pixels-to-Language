@@ -173,8 +173,13 @@ artifact page.
 
 > The final colorization model is `color_resnet50_finetune`: the Task 1 ResNet-50 encoder fine-tuned
 > with a 10x lower learning rate than the decoder, L1 loss, checkpoint chosen on validation PSNR.
-> [It has the highest validation PSNR of all runs (table 6.3).] Selection uses validation PSNR only;
-> test numbers are reported after the choice, so the test set does not influence it.
+> Selection uses validation PSNR only; test numbers are reported after the choice, so the test set
+> does not influence it. The L1 + SSIM ablation (`color_resnet50_ssim`) ended with a higher validation
+> PSNR and SSIM than the main run and also scores best on test (24.86 vs 24.65 dB, SSIM 0.941 vs 0.936).
+> It is the strongest variant we trained and the one we recommend for future use. We keep
+> `color_resnet50_finetune` as the reported final model because it was finished first and every
+> qualitative result (Sections 7 and 8), the benchmark comparison and the shared checkpoint use it;
+> the gap is 0.21 dB, small next to the 1.75 dB gain over the gray baseline.
 
 ## 11. Failures, limitations and what we would try next (extend Section 9)
 
