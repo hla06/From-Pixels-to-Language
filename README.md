@@ -77,7 +77,8 @@ The table is produced by `color-figures` (`outputs/figures/color_results.md`) fr
 `notebooks/task2_colorization_runner.ipynb`. The L1 + SSIM ablation scored best on validation and test;
 the report keeps `color_resnet50_finetune` as the final model because all qualitative results use it, and
 recommends the SSIM variant for future use.
-Trained colorization checkpoint: Drive folder `Team07_Task2_Submission/Model/color_resnet50_finetune.pt`.
+Trained colorization checkpoint: team Drive folder `pixels-to-language/final/checkpoints/color_resnet50_finetune.pt`
+(<https://drive.google.com/file/d/1PPpQmWFxpHH01f256xkfKS1k2-9_SPQX/view>).
 
 ### Commands
 
