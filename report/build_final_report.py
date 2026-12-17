@@ -196,6 +196,9 @@ per-epoch train and validation loss, PSNR, SSIM, MAE and learning rate, and the 
 <code>&lt;run&gt;-best</code>. Figure B1 is drawn from the tracked per-epoch history of the five runs; the run
 configurations are the YAML files in <code>configs/colorization/</code>. The colorization runs were logged from a
 team member's W&amp;B account, separate from the Milestone 1 workspace shown in Part A.</p>
+{img(M2 / 'wandb_color_runs.jpg', 'Figure B2a. W&amp;B runs table for the colorization project (team member account). It lists five runs: the from-scratch CNN (still running when the screenshot was taken), the frozen-encoder run, an earlier frozen-encoder run that crashed and was re-run, the random-initialised encoder and the fine-tuned encoder.', '85%')}
+{img(M2 / 'wandb_color_val_curves.jpg', 'Figure B2b. W&amp;B validation curves (SSIM, PSNR, MAE per epoch) for the logged runs. The random-initialised encoder (red) stays below the Task 1 encoders in PSNR and above them in MAE.', '85%')}
+{img(M2 / 'wandb_color_train_curves.jpg', 'Figure B2c. W&amp;B validation loss, training PSNR and training loss for the same runs.', '85%')}
 
 <h3>B.2.6 Failures and limitations</h3>
 <ul>
@@ -279,6 +282,7 @@ project <code>pixels-to-language</code>, group <code>m2-captioning</code>); the 
 <code>python -m src.cli predict --task caption --image path/to/bird.jpg</code>, which needs
 <code>resnet50_finetune.pt</code> and <code>best_transformer_captioner.pt</code>. Figures and corrected scores are
 regenerated with <code>python -m src.cli caption-figures</code>.</p>
+{img(M2 / 'wandb_caption_loss.png', 'Figure B4a. W&amp;B training and validation loss of the captioning run over nine epochs. Validation loss is lowest at epoch 5 (about 2.33), which is the reported checkpoint, and rises slowly afterwards while training loss keeps falling (overfitting).', '85%')}
 
 <h3>B.3.6 Failures and limitations</h3>
 <ol>
