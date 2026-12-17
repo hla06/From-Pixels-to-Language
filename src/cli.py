@@ -96,16 +96,6 @@ def apply_smoke(cfg: dict) -> dict:
     return cfg
 
 
-def _milestone2_guard(args) -> bool:
-    if args.task == "colorization":
-        print(
-            f"Task '{args.task}' belongs to Milestone 2 and is not implemented yet.",
-            file=sys.stderr,
-        )
-        return True
-    return False
-
-
 def cmd_eda(args) -> int:
     from src.visualization.eda_plots import run_eda
     run_eda(load_config(args.config))
@@ -113,9 +103,6 @@ def cmd_eda(args) -> int:
 
 
 def cmd_train(args) -> int:
-    if _milestone2_guard(args):
-        return 2
-
     if args.task == "caption":
         from src.train_transformer import main as train_caption_main
 
@@ -128,6 +115,16 @@ def cmd_train(args) -> int:
 
     if args.smoke:
         apply_smoke(cfg)
+
+    if args.task == "colorization":
+        from src.colorization_cli import run_train_colorization
+        try:
+            result = run_train_colorization(cfg)
+        except FileExistsError as e:  # --resume found results it must not delete
+            print(f"error: {e}", file=sys.stderr)
+            return 2
+        print(f"best_val_psnr={result['best_val_psnr']:.2f} checkpoint={result['checkpoint']}")
+        return 0
 
     result = run_train(cfg)
     print(
@@ -286,9 +283,6 @@ def _predict_caption(args) -> int:
 
 
 def cmd_predict(args) -> int:
-    if _milestone2_guard(args):
-        return 2
-
     try:
         if args.task == "caption":
             return _predict_caption(args)
@@ -304,6 +298,11 @@ def cmd_predict(args) -> int:
 
 
 def _predict(args) -> int:
+    if args.task == "colorization":
+        from src.colorization_cli import DEFAULT_COLOR_CHECKPOINT, predict
+        if args.checkpoint == DEFAULT_CHECKPOINT:  # the classification default does not apply here
+            args.checkpoint = DEFAULT_COLOR_CHECKPOINT
+        return predict(args)
     from src.evaluation.evaluate import predict_image
     for name, prob in predict_image(args.image, args.checkpoint, topk=args.topk):
         print(f"{prob:.4f}  {name}")
@@ -344,6 +343,9 @@ def _test_run(args):
 
 
 def cmd_evaluate(args) -> int:
+    if getattr(args, "task", "classification") == "colorization":
+        from src.colorization_cli import evaluate as evaluate_colorization
+        return evaluate_colorization(args)
     from src.evaluation.metrics import compute_metrics, confusion, most_confused_pairs
     _, _, names, res = _test_run(args)
     metrics = compute_metrics(res["y_true"], res["y_pred"], res["logits"], len(names))
@@ -468,6 +470,16 @@ def cmd_figures(args) -> int:
     return 0
 
 
+def cmd_color_benchmark(args) -> int:
+    from src.colorization_cli import benchmark
+    return benchmark(args)
+
+
+def cmd_color_figures(args) -> int:
+    from src.colorization_cli import make_figures
+    return make_figures(args)
+
+
 HANDLERS = {
     "eda": cmd_eda,
     "train": cmd_train,
@@ -478,6 +490,8 @@ HANDLERS = {
     "figures": cmd_figures,
     "fetch-checkpoints": cmd_fetch_checkpoints,
     "fetch-history": cmd_fetch_history,
+    "color-figures": cmd_color_figures,
+    "color-benchmark": cmd_color_benchmark,
 }
 
 
@@ -487,8 +501,13 @@ def build_parser() -> argparse.ArgumentParser:
     for name in HANDLERS:
         p = sub.add_parser(name)
         p.add_argument("--config", default=DEFAULT_EDA_CONFIG if name == "eda" else None)
-        if name in ("train", "predict"):
+        if name in ("train", "predict", "evaluate"):
             p.add_argument("--task", choices=TASKS, default="classification")
+        if name == "color-benchmark":
+            from src.colorization_cli import BENCHMARK_MODELS
+            p.add_argument("--checkpoint", help="our colorizer, for the side-by-side grid")
+            p.add_argument("--models", nargs="+", choices=BENCHMARK_MODELS,
+                           default=list(BENCHMARK_MODELS))
         if name in ("predict", "evaluate", "gradcam"):
             p.add_argument("--checkpoint", required=name != "predict",
                            default=DEFAULT_CHECKPOINT if name == "predict" else None)
@@ -504,6 +523,7 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument("--image", required=True)
             p.add_argument("--topk", type=int, default=5)
             p.add_argument("--gradcam-out")
+            p.add_argument("--out", help="colorization: where to save the gray | colorized panel")
         if name == "evaluate":
             p.add_argument("--name")
         if name in ("fetch-checkpoints", "fetch-history"):

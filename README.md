@@ -5,8 +5,8 @@ CUB-200-2011 with captions (`Multimodal-Fatima/CUB_train`, `Multimodal-Fatima/CU
 
 **Status:**
 - Milestone 1 (EDA, classification, encoder): Complete.
+- Milestone 2 – Image Colorization (Task 2.1): Implemented (see [Task 2.1: Colorization](#task-21-colorization)).
 - Milestone 2 – Image Captioning: Implemented and tested using a ResNet-50 encoder and Transformer decoder.
-- Milestone 2 – Colorization: Not implemented yet.
 
 The image captioning task initially used an LSTM decoder. Due to unsatisfactory results, we transitioned to a Transformer-based decoder.
 
@@ -35,12 +35,98 @@ python -m src.cli fetch-checkpoints            # needs wandb login; writes outpu
 python -m src.cli fetch-history                # per-epoch curves from W&B into outputs/history/<run>.json
 ```
 
+## Task 2.1: Colorization
+
+A U-Net whose encoder is a Milestone 1 encoder. The input is the grayscale image (ITU-R 601 luma, repeated
+to 3 channels and ImageNet-normalised); the output is an RGB image in [0, 1] (sigmoid). The encoder's five
+feature maps (strides 2 to 32) feed the decoder as skip connections, and the input image is concatenated
+before the last conv block for fine detail. Encoder weights come from the Task 1 classification checkpoints
+in `outputs/checkpoints/` (restore them with `fetch-checkpoints` or from Drive first).
+
+Data: grayscale/colour pairs are built on the fly from CUB. Augmentation is geometric only (random resized
+crop, horizontal flip), applied to the colour image before the gray input is derived, so input and target
+always show the same pixels; colour jitter is not used because it would change the ground truth. Train and
+validation use Task 1's split (seed 42), so the encoder never saw validation or test images. The 8 images
+stored as grayscale/non-RGB files (4 train, 4 test) are dropped because they have no colour target, which
+leaves **4,792 train / 1,198 validation / 5,790 test** pairs.
+
+### Runs (`configs/colorization/`)
+
+| Config | Question it answers |
+|---|---|
+| `color_resnet50_finetune.yaml` | **main run**: Task 1 ResNet-50, fine-tuned end to end, L1 loss |
+| `color_resnet50_frozen.yaml` | does fine-tuning the encoder help? |
+| `color_resnet50_random.yaml` | does the Task 1 encoder help at all (same architecture, random init)? |
+| `color_scratch_cnn.yaml` | the small from-scratch ScratchCNN encoder (scratch vs transfer) |
+| `color_resnet50_ssim.yaml` | L1 vs L1 + 0.2 x (1 - SSIM) loss |
+
+### Results (test split, 5,790 RGB images)
+
+| Model | PSNR (dB) ↑ | MAE (0-255) ↓ | SSIM ↑ | Colorfulness (target 38.5) |
+|---|---|---|---|---|
+| Gray image returned unchanged (baseline) | 22.90 | 14.76 | 0.9326 | 0.0 |
+| **color_resnet50_finetune (final model)** | **24.65** | **11.46** | **0.9360** | 24.4 |
+| color_resnet50_frozen | 24.51 | 11.55 | 0.9347 | 25.9 |
+| color_resnet50_random | 24.00 | 12.50 | 0.9325 | 16.1 |
+| color_scratch_cnn | 24.19 | 12.17 | 0.9338 | 17.6 |
+| color_resnet50_ssim (best variant) | 24.86 | 11.27 | 0.9410 | 24.2 |
+| Zhang et al. ECCV16 (benchmark) | 21.96 | 15.15 | 0.9249 | 39.3 |
+| Zhang et al. SIGGRAPH17, no hints (benchmark) | 23.84 | 12.36 | 0.9360 | 29.1 |
+
+The table is produced by `color-figures` (`outputs/figures/color_results.md`) from the runs in
+`notebooks/task2_colorization_runner.ipynb`. The L1 + SSIM ablation scored best on validation and test;
+the report keeps `color_resnet50_finetune` as the final model because all qualitative results use it, and
+recommends the SSIM variant for future use.
+Trained colorization checkpoint: team Drive folder `pixels-to-language/final/checkpoints/color_resnet50_finetune.pt`
+(<https://drive.google.com/file/d/1PPpQmWFxpHH01f256xkfKS1k2-9_SPQX/view>).
+
+### Commands
+
+```
+python -m src.cli train --task colorization --config configs/colorization/color_resnet50_finetune.yaml --smoke   # CPU check
+python -m src.cli train --task colorization --config configs/colorization/color_resnet50_finetune.yaml
+python -m src.cli evaluate --task colorization --checkpoint outputs/checkpoints/color_resnet50_finetune.pt --name color_resnet50_finetune
+python -m src.cli color-benchmark --checkpoint outputs/checkpoints/color_resnet50_finetune.pt --config configs/colorization/color_resnet50_finetune.yaml
+python -m src.cli color-figures
+python -m src.cli predict --task colorization --image path/to/bird.jpg --checkpoint outputs/checkpoints/color_resnet50_finetune.pt
+```
+
+- `train`: W&B run in group `m2-colorization`; best checkpoint chosen on validation PSNR, early stopping on
+  validation PSNR (patience 7). `--resume` continues from `<run>.last.pt` and skips finished runs; it never
+  deletes results (a finished run with a different config is reported, not overwritten).
+- `evaluate`: PSNR, MAE, SSIM and colorfulness on the test split next to the "gray image returned unchanged"
+  baseline -> `outputs/eval_color/<name>.json`, plus grids (grayscale | prediction | ground truth) of evenly
+  spread, best and worst images -> `outputs/figures/color_<name>_{samples,best,worst}.png`.
+- `color-benchmark`: Zhang et al. pretrained colorizers (ECCV16 "Colorful Image Colorization" and SIGGRAPH17,
+  code from <https://github.com/richzhang/colorization>, BSD-2) on the same test images, same crop, same
+  metrics and the same grayscale input -> `outputs/eval_color/zhang_<model>.json` and the side-by-side grid
+  `outputs/figures/color_benchmark_comparison.png`. Weights (~125 MB each) download on first use.
+- `color-figures`: training curves of every run (`color_training_curves.png`), metric bar chart
+  (`color_comparison.png`) and the table `color_results.md`, from whatever files exist in
+  `outputs/history_color` and `outputs/eval_color`.
+- `predict`: saves `gray | colorized | original` (the original is left out for gray photos) and the colorized
+  image alone. Colour photos are converted to gray first.
+
+Colorization results go to `outputs/history_color/` and `outputs/eval_color/` so Task 1's `figures` command
+is not affected.
+
+### Metrics
+
+- **PSNR** (dB) = 10 log10(1 / MSE): +3 dB is half the squared error. It punishes large colour errors, so it
+  rewards safe, desaturated guesses.
+- **MAE**: mean absolute pixel error (reported in 8-bit levels, 0-255).
+- **SSIM**: local structure, contrast and luminance similarity. The gray input already has the right
+  luminance and structure, so SSIM is high even for the gray baseline (0.933); read it with PSNR/MAE.
+- **Colorfulness** (Hasler & Suesstrunk 2003): not an error; compare with the ground truth's 38.5. Lower
+  means washed-out predictions.
+
 ## Repository layout
 
 ```
 src/
   cli.py            command line entry point (eda, train, tune, evaluate, gradcam, predict, figures,
-                    fetch-checkpoints, fetch-history)
+                    fetch-checkpoints, fetch-history, color-benchmark, color-figures)
+  colorization_cli.py  Task 2.1 handlers behind `--task colorization`, color-benchmark, color-figures
   config.py         YAML config loading
   data/             CUB loading, caption cleaning, splits, transforms, image statistics
   models/           Encoder interface, registry, ScratchCNN, torchvision encoders, Classifier
@@ -49,7 +135,9 @@ src/
   visualization/    EDA plots, Grad-CAM, comparison figures
   train_transformer.py
 configs/            one YAML per training run (8 + resnet18_tuned), tune_resnet18.yaml, benchmark.yaml
-notebooks/          colab_runner.ipynb (shell cells only; no logic)
+configs/colorization/  one YAML per Task 2.1 run
+notebooks/          colab_runner.ipynb (Milestone 1) and task2_colorization_runner.ipynb (Task 2.1);
+                    shell cells only, no logic
 outputs/NOTES.md    cleaning steps, findings, failed experiments, M1 coverage and gaps
 tests/              pytest suite
 ```

@@ -28,12 +28,6 @@ def test_all_configs_resolve_encoder():
         )
 
 
-def test_colorization_milestone2_guard(capsys):
-    assert main(["train", "--task", "colorization", "--config", "x"]) == 2
-    out = capsys.readouterr()
-    assert "Milestone 2" in out.out + out.err
-
-
 def test_caption_training_delegates(monkeypatch):
     import src.train_transformer as caption_training
 

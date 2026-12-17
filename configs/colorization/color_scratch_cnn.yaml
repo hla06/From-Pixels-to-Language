@@ -1,0 +1,27 @@
+# color_scratch_cnn
+# Task 1 ScratchCNN encoder (trained from scratch for classification), fine-tuned
+seed: 42
+checkpoint_dir: outputs/checkpoints
+history_dir: outputs/history_color   # separate from Task 1's outputs/history (its `figures` command reads that one)
+encoder:
+  name: scratch_cnn
+  pretrained: false           # no ImageNet weights: the encoder comes from the Task 1 checkpoint (or random)
+  checkpoint: outputs/checkpoints/scratch_cnn.pt
+  freeze: false
+data:
+  val_fraction: 0.2           # same split as Task 1 (seed 42)
+  image_size: 224
+  num_workers: 2              # set to 0 if DataLoader workers hang on Windows
+train:
+  epochs: 30
+  patience: 7
+  lr_encoder: 1.0e-3
+  lr_decoder: 1.0e-3
+  weight_decay: 1.0e-4
+  batch_size: 32
+  loss: l1
+tracker:
+  name: wandb
+  project: pixels-to-language
+  group: m2-colorization
+  run_name: color_scratch_cnn
