@@ -83,4 +83,23 @@ Complete (2026-11-02). Checked against spec section 6.1 and section 9.
 - Run history, eval JSON, tuning and figures are git-ignored; the report uses copies of them.
 - Unconfirmed whether "own CNN" in the spec allows a standard architecture; ScratchCNN is a small custom CNN trained from scratch, and ResNet-18 random init is an additional from-scratch baseline. Ask the TAs.
 - `configs/benchmark.yaml` published numbers were re-checked against the NTS-Net and TransFG papers: 84.5 / 87.5 and 90.3 / 91.7.
-- Colorization and captioning (Milestone 2) are not implemented; the CLI exits with a Milestone 2 message for them.
+- Colorization and captioning were Milestone 2 at this point; both are now implemented (see "Milestone 2 status" below).
+
+## Milestone 2 status
+
+Complete (2026-12-17), apart from the demo video and the screenshots listed under "Still open".
+
+- Task 2.1 colorization: U-Net on the Task 1 encoder, five runs (fine-tune, frozen, random init, ScratchCNN, L1 + SSIM), benchmark against Zhang et al. (ECCV16, SIGGRAPH17) on the same 5,790 RGB test images. Test PSNR 24.65 dB for the reported run (gray baseline 22.90 dB).
+- Task 2.2 captioning: frozen ResNet-50 + Transformer decoder, corrected scores BLEU-4 0.4939 and ROUGE-L 0.6107 on 5,794 images; no external benchmark (see the failure log above).
+- Final report: `report/Team7_Final_Report.pdf` (Milestone 1 report unchanged in the middle, built by `report/build_final_report.py`).
+
+### Colorization failures and open points
+- **Early trial notebook removed.** A first colorization trial (test PSNR 22.6 dB, W&B in offline mode, configs that no longer exist) was committed by mistake and deleted from the PR before merge; every reported number comes from the final configs.
+- **Reported model is not the best variant.** `color_resnet50_ssim` beat `color_resnet50_finetune` on validation and test (24.86 vs 24.65 dB); the report keeps the fine-tuned run as final because every qualitative figure, the benchmark and the shared checkpoint use it, and says so openly.
+- **Muted colours.** Colorfulness 24 vs 38.5 for the ground truth: the L1 loss averages ambiguous colours. Worst images are large coloured backgrounds and iridescent plumage.
+- **Colorization test set is 5,790 images, not 5,794**, because 4 test images are stored as grayscale files with no colour target.
+- **PR attribution.** The colorization branch carried `Co-Authored-By` trailers in 12 commit messages; it was squash-merged with a clean message instead of rewriting history.
+
+### Still open
+- Demo video.
+- W&B screenshots for the Milestone 2 runs (the colorization runs are on a team member's W&B account, not the Milestone 1 workspace).
