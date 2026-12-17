@@ -22,7 +22,8 @@ The image captioning task initially used an LSTM decoder. Due to unsatisfactory 
 | EfficientNet-B0 frozen / fine-tuned | 76.94 / 78.32 | 76.98 / 78.38 |
 
 The final model is `resnet50_finetune`, chosen on validation accuracy (see the report, Section 14).
-The full report is `report/Team7_Milestone1_Report.pdf`; failed experiments are in `outputs/NOTES.md`.
+The Milestone 1 report is `report/Team7_Milestone1_Report.pdf`; the final report covering all three tasks is
+`report/Team7_Final_Report.pdf`. Failed experiments are in `outputs/NOTES.md`.
 
 ### Trained models
 
@@ -327,9 +328,14 @@ The best checkpoint was obtained at epoch 5, with a validation loss of 2.3274.
 
 | Metric | Score |
 |---|---:|
-| BLEU | 0.4894 |
-| ROUGE-L | 0.5757 |
+| BLEU-1 / BLEU-2 / BLEU-3 / BLEU-4 (corpus, nltk) | 0.9006 / 0.7602 / 0.6203 / 0.4939 |
+| ROUGE-L (own implementation = `rouge-score` package) | 0.6107 |
 | Generated Captions | 5,794 |
+
+These scores come from `python -m src.cli caption-figures`, which re-scores the saved predictions against
+cleaned reference captions. An earlier run scored against raw references (punctuation and capitals kept) and
+read BLEU 0.4894 / ROUGE-L 0.5757; that was a scoring bug, recorded in `outputs/NOTES.md`.
+No external captioning benchmark was run (agreed with the TA); the report says so.
 
 ### Inference
 
